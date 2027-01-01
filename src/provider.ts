@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { PlayerCommand, PlayerInspection, WindowPlace } from './core/protocol';
 import { restoredVideos, stillRestored } from './core/restored';
+import { openVideo, type PlayerDocument } from './document';
 import type { Services } from './services';
 import { PlayerSession } from './session';
 
@@ -25,7 +26,7 @@ function openVideos(): string[] {
 }
 
 /** Opens videos in the player and keeps track of which player the key bindings apply to. */
-export class PlayerProvider implements vscode.CustomReadonlyEditorProvider {
+export class PlayerProvider implements vscode.CustomReadonlyEditorProvider<PlayerDocument> {
   private readonly sessions = new Set<PlayerSession>();
   private lastActive: PlayerSession | undefined;
   /** Videos the editor reopened when it started. They stay where they were. */
@@ -43,12 +44,24 @@ export class PlayerProvider implements vscode.CustomReadonlyEditorProvider {
     });
   }
 
-  openCustomDocument(uri: vscode.Uri): vscode.CustomDocument {
-    return { uri, dispose: () => undefined };
+  openCustomDocument(
+    uri: vscode.Uri,
+    _context: vscode.CustomDocumentOpenContext,
+    token: vscode.CancellationToken,
+  ): Promise<PlayerDocument> {
+    return openVideo(uri, token);
   }
 
-  resolveCustomEditor(document: vscode.CustomDocument, panel: vscode.WebviewPanel): void {
-    const session = new PlayerSession(this.services, document.uri, panel, {
+  resolveCustomEditor(document: PlayerDocument, panel: vscode.WebviewPanel): void {
+    // A comparison has one tab for two panels. Only a player with its own
+    // custom editor tab can be moved by reopening its URI in another group.
+    const group = vscode.window.tabGroups.all.find((g) => g.viewColumn === panel.viewColumn);
+    const input = group?.activeTab?.input;
+    const standalone =
+      input instanceof vscode.TabInputCustom &&
+      input.viewType === VIEW_TYPE &&
+      input.uri.toString() === document.uri.toString();
+    const session = new PlayerSession(this.services, document, panel, standalone, {
       focusChanged: () => this.updateFocus(),
       move: (which, to) => void this.move(which, to),
     });
@@ -88,7 +101,7 @@ export class PlayerProvider implements vscode.CustomReadonlyEditorProvider {
    * one after another share the window the user has already put in place.
    */
   private async moveToWindow(session: PlayerSession | undefined, join: boolean): Promise<void> {
-    if (!session) {
+    if (!session?.standalone) {
       return;
     }
     const column = session.panel.viewColumn;
@@ -123,7 +136,7 @@ export class PlayerProvider implements vscode.CustomReadonlyEditorProvider {
    * when that is still there, else into the first group.
    */
   private async moveToMainWindow(session: PlayerSession | undefined): Promise<void> {
-    if (!session) {
+    if (!session?.standalone) {
       return;
     }
     const column = session.panel.viewColumn;
@@ -158,9 +171,10 @@ export class PlayerProvider implements vscode.CustomReadonlyEditorProvider {
     });
   }
 
-  /** The state of the player used last, for the tests. */
-  inspect(): Promise<PlayerInspection> | undefined {
-    return this.lastActive?.inspect();
+  /** A diff contains two players. Tests can address each side by its original URI. */
+  inspect(uri?: vscode.Uri): Promise<PlayerInspection> | undefined {
+    const session = uri ? [...this.sessions].find((s) => s.uri.toString() === uri.toString()) : this.lastActive;
+    return session?.inspect();
   }
 
   pushSettings(): void {
@@ -179,6 +193,8 @@ export class PlayerProvider implements vscode.CustomReadonlyEditorProvider {
     this.tabListener.dispose();
     for (const session of this.sessions) {
       session.dispose();
+      // The window can close with a Git comparison still open.
+      session.document.dispose();
     }
     this.sessions.clear();
   }

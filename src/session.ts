@@ -14,6 +14,7 @@ import type {
   WebviewMessage,
   WindowPlace,
 } from './core/protocol';
+import type { PlayerDocument } from './document';
 import { playerHtml } from './html';
 import type { Services } from './services';
 import { playerStrings } from './strings';
@@ -68,11 +69,13 @@ export class PlayerSession implements vscode.Disposable {
   private disposed = false;
   private readonly inspections = new Map<number, (state: PlayerInspection) => void>();
   private nextInspection = 0;
+  private readonly readyTimeout?: NodeJS.Timeout;
 
   constructor(
     private readonly services: Services,
-    readonly uri: vscode.Uri,
+    readonly document: PlayerDocument,
     readonly panel: vscode.WebviewPanel,
+    readonly standalone: boolean,
     private readonly host: SessionHost,
   ) {
     const extensionUri = services.context.extensionUri;
@@ -81,7 +84,7 @@ export class PlayerSession implements vscode.Disposable {
       localResourceRoots: [
         vscode.Uri.joinPath(extensionUri, 'dist'),
         vscode.Uri.joinPath(extensionUri, 'media'),
-        vscode.Uri.joinPath(uri, '..'),
+        vscode.Uri.joinPath(document.source, '..'),
       ],
     };
     this.disposables.push(
@@ -94,10 +97,21 @@ export class PlayerSession implements vscode.Disposable {
       }),
     );
     panel.webview.html = playerHtml(panel.webview, extensionUri);
+    // When two webviews first open together, one can stay blank without ever
+    // sending ready. Retry just once, before any playback or conversion starts.
+    if (!standalone) {
+      this.readyTimeout = setTimeout(() => this.reload(), 3000);
+    }
+  }
+
+  /** The original editor URI, independent of any temporary playback file. */
+  get uri(): vscode.Uri {
+    return this.document.uri;
   }
 
   dispose(): void {
     this.disposed = true;
+    clearTimeout(this.readyTimeout);
     this.stopStreams();
     for (const disposable of this.disposables) {
       disposable.dispose();
@@ -158,6 +172,7 @@ export class PlayerSession implements vscode.Disposable {
   private receive(message: WebviewMessage): void {
     switch (message.type) {
       case 'ready':
+        clearTimeout(this.readyTimeout);
         if (this.started && Date.now() > this.reloadExpectedUntil) {
           // The user moved the player between windows; which one it is in now cannot be told.
           this.isFloating = false;
@@ -226,8 +241,8 @@ export class PlayerSession implements vscode.Disposable {
     const unplayable = (reason: UnplayableReason, detail = ''): void =>
       this.post({ type: 'unplayable', reason, detail, strings });
 
-    // A converter reads from the disk, so a file from another kind of file system is only shown as it is.
-    const file = this.uri.scheme === 'file' ? this.uri.fsPath : null;
+    const { source } = this.document;
+    const file = source.scheme === 'file' ? source.fsPath : null;
     const extension = path.extname(this.uri.path);
     this.converter = file ? await this.services.converter() : null;
     this.info = null;
@@ -274,7 +289,7 @@ export class PlayerSession implements vscode.Disposable {
       video:
         plan?.video.mode === 'stream'
           ? { mode: 'stream', mime: streamVideoMime(plan.video.method) }
-          : { mode: 'direct', src: this.panel.webview.asWebviewUri(this.uri).toString() },
+          : { mode: 'direct', src: this.panel.webview.asWebviewUri(source).toString() },
       audio: plan?.audio.mode === 'stream' ? { mode: 'stream', mime: STREAM_AUDIO_MIME } : { mode: 'direct' },
       duration: this.info?.duration ?? null,
       fps: this.info?.video?.fps ?? DEFAULT_FPS,
@@ -285,6 +300,7 @@ export class PlayerSession implements vscode.Disposable {
       settings,
       autoplay: this.progress?.playing ?? settings.autoplay,
       floating: this.floating,
+      canMove: this.standalone,
       canConvert: this.converter !== null,
       notice,
       formats,
@@ -296,10 +312,10 @@ export class PlayerSession implements vscode.Disposable {
     this.streams.get(track)?.handle.kill();
     this.streams.delete(track);
     const { converter, info, plan } = this;
-    if (!converter || !info || !plan || this.uri.scheme !== 'file') {
+    if (!converter || !info || !plan || this.document.source.scheme !== 'file') {
       return;
     }
-    const file = this.uri.fsPath;
+    const file = this.document.source.fsPath;
     let request;
     if (track === 'audio') {
       request = { track, file, start: time, sampleRate: info.audio?.sampleRate ?? 0 };

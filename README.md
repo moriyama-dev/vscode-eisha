@@ -75,6 +75,8 @@ Install it on the machine where the videos are. In a remote window, that is the 
 
 Open a video from the Explorer. If another video extension opens it instead, right-click the file, choose **Open With…** and pick **Eisha Video Player**.
 
+In **Source Control**, open a changed video to play the two versions side by side. The two players stay together in the comparison tab even when `eisha.openIn` is set to `newWindow`. Eisha makes a temporary copy of each Git revision on the machine where the repository lives and removes it when you close the comparison. The working tree file plays directly from its usual location.
+
 VS Code does not let a page start sound by itself. Click the video or press `Space` once to start; after that, everything works from the keyboard.
 
 ### In a window of its own

@@ -39,13 +39,14 @@ export async function api(): Promise<EishaApi> {
 export async function waitFor(
   what: string,
   done: (state: PlayerInspection) => boolean,
+  uri?: vscode.Uri,
   timeout = 20000,
 ): Promise<PlayerInspection> {
   const eisha = await api();
   const deadline = Date.now() + timeout;
   let last: PlayerInspection | undefined;
   while (Date.now() < deadline) {
-    last = await Promise.race([eisha.inspect(), sleep(2000).then(() => undefined)]);
+    last = await Promise.race([eisha.inspect(uri), sleep(2000).then(() => undefined)]);
     if (last && done(last)) {
       return last;
     }
@@ -138,11 +139,14 @@ export async function startByClicking(): Promise<void> {
   assert.fail('the player did not start after three clicks');
 }
 
-export async function open(fixture: Fixture): Promise<PlayerInspection> {
+export function fixtureUri(fixture: Fixture): vscode.Uri {
   const extension = vscode.extensions.getExtension(EXTENSION_ID);
   assert.ok(extension);
-  const uri = vscode.Uri.file(path.join(extension.extensionPath, 'test', 'fixtures', fixture.file));
-  await vscode.commands.executeCommand('vscode.openWith', uri, VIEW_TYPE);
+  return vscode.Uri.joinPath(extension.extensionUri, 'test', 'fixtures', fixture.file);
+}
+
+export async function open(fixture: Fixture): Promise<PlayerInspection> {
+  await vscode.commands.executeCommand('vscode.openWith', fixtureUri(fixture), VIEW_TYPE);
   const ready = await waitFor(`${fixture.file} to load`, loaded(fixture));
   assert.equal(ready.phase, 'init', `the video is playable (${ready.message ?? 'no message'})`);
   return ready;

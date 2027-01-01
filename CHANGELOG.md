@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Play both sides of video comparisons with sound in Source Control, including staged changes.
+
 ## 0.2.0
 
 - **Move to New Window**: a button in the player, and a command, put the player into a window of its own, for example on another screen. The video stays at the same position. **Move Back to Main Window** brings it back.

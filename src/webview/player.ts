@@ -115,6 +115,7 @@ class Player {
     this.strings = init.strings;
     this.settings = init.settings;
     this.floating = init.floating;
+    windowButton.hidden = !init.canMove;
     this.knownDuration = init.duration;
     this.fps = init.fps > 0 ? init.fps : 30;
     this.pendingSeek = init.startTime > 0 ? init.startTime : null;

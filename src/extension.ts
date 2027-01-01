@@ -73,8 +73,8 @@ async function checkFfmpeg(services: Services, provider: PlayerProvider): Promis
 
 /** What `activate` returns. Only the tests use it. */
 export interface EishaApi {
-  /** The state of the player used last, or `undefined` when none is open. */
-  inspect(): Promise<PlayerInspection> | undefined;
+  /** Inspect a specific side of a diff, or the last active player when no URI is given. */
+  inspect(uri?: vscode.Uri): Promise<PlayerInspection> | undefined;
   /** Which converter is in use: `ffmpeg`, `bundled` or `none`. */
   engine(): Promise<string>;
 }
@@ -126,7 +126,7 @@ export function activate(context: vscode.ExtensionContext): EishaApi {
   );
 
   return {
-    inspect: () => provider.inspect(),
+    inspect: (uri) => provider.inspect(uri),
     engine: async () => (await services.converter())?.engine ?? 'none',
   };
 }

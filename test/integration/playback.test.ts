@@ -1,9 +1,30 @@
 import * as assert from 'node:assert/strict';
+import { copyFile, mkdtemp, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { FIXTURES, assertInSync, canClick, open, startByClicking, useEngine, waitFor } from './support';
+import {
+  FIXTURES,
+  assertInSync,
+  canClick,
+  fixtureUri,
+  loaded,
+  open,
+  startByClicking,
+  useEngine,
+  waitFor,
+} from './support';
+
+interface GitExtension {
+  getAPI(version: 1): {
+    init(root: vscode.Uri): Promise<{ add(paths: string[]): Promise<void>; status(): Promise<void> } | null>;
+    toGitUri(uri: vscode.Uri, ref: string): vscode.Uri;
+  };
+}
 
 describe('Playback', function () {
   this.timeout(60000);
+  const repositories: string[] = [];
 
   before(async () => {
     for (const command of ['closeSidebar', 'closeAuxiliaryBar', 'closePanel']) {
@@ -14,6 +35,9 @@ describe('Playback', function () {
   after(async () => {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await vscode.workspace.getConfiguration('eisha').update('ffmpegPath', undefined, vscode.ConfigurationTarget.Global);
+    for (const root of repositories) {
+      await rm(root, { recursive: true, force: true, maxRetries: 3 });
+    }
   });
 
   for (const engine of ['bundled', 'ffmpeg'] as const) {
@@ -28,6 +52,40 @@ describe('Playback', function () {
 
       afterEach(async () => {
         await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      });
+
+      it('opens both sides of a Git diff with sound by default', async function () {
+        const git = vscode.extensions.getExtension<GitExtension>('vscode.git');
+        if (!available || !git) {
+          this.skip();
+        }
+        const api = (await git.activate()).getAPI(1);
+        const root = vscode.Uri.file(await mkdtemp(path.join(tmpdir(), 'eisha-test-')));
+        repositories.push(root.fsPath);
+        try {
+          const repo = await api.init(root);
+          assert.ok(repo);
+          const fixture = FIXTURES[0];
+          const before = vscode.Uri.joinPath(root, 'before.mp4');
+          const after = vscode.Uri.joinPath(root, 'after.mp4');
+          await copyFile(fixtureUri(fixture).fsPath, before.fsPath);
+          await repo.add([before.fsPath]);
+          // Only the index has the original. Using its working tree path would fail.
+          await rename(before.fsPath, after.fsPath);
+          await repo.status();
+          const original = api.toGitUri(before, '');
+          await vscode.commands.executeCommand('vscode.diff', original, after);
+
+          for (const side of [original, after]) {
+            const state = await waitFor(side.scheme, loaded(fixture), side);
+            assert.equal(state.phase, 'init', state.message ?? side.scheme);
+            assert.equal(state.audioMode, 'stream');
+            assert.ok(state.videoWidth > 0);
+          }
+        } finally {
+          await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+          await vscode.commands.executeCommand('git.close', root);
+        }
       });
 
       for (const fixture of FIXTURES) {

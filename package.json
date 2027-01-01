@@ -58,7 +58,10 @@
       {
         "viewType": "eisha.player",
         "displayName": "%customEditor.displayName%",
-        "priority": "default",
+        "priority": {
+          "textEditor": "default",
+          "diffEditor": "default"
+        },
         "selector": [
           {
             "filenamePattern": "*.mp4"

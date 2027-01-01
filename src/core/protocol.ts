@@ -33,6 +33,8 @@ export interface PlayerInit {
   autoplay: boolean;
   /** Whether the host moved this player into a window of its own. */
   floating: boolean;
+  /** Whether this player has a tab of its own to move between windows. */
+  canMove: boolean;
   /** Whether a converter is at hand; without one, sound the editor cannot decode stays silent. */
   canConvert: boolean;
   notice: PlayerNotice | null;

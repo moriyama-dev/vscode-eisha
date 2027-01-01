@@ -1,6 +1,6 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
-import { FIXTURES, VIEW_TYPE, canClick, editorWindows, open, waitFor } from './support';
+import { FIXTURES, VIEW_TYPE, canClick, editorWindows, fixtureUri, loaded, open, waitFor } from './support';
 
 const [MP4, MKV] = FIXTURES;
 
@@ -56,6 +56,17 @@ describe('Windows', function () {
       (state) => !state.floating && state.videoReadyState >= 2 && Math.abs(state.time - 4) < 0.2,
     );
     assert.equal(vscode.window.tabGroups.all.length, 1, 'the other window is gone');
+  });
+
+  it('keeps both sides of a comparison together when videos open in a new window', async () => {
+    await setOpenIn('newWindow');
+    await vscode.commands.executeCommand('vscode.diff', fixtureUri(MP4), fixtureUri(MKV));
+    for (const fixture of [MP4, MKV]) {
+      const state = await waitFor(fixture.file, loaded(fixture), fixtureUri(fixture));
+      assert.equal(state.phase, 'init');
+      assert.ok(!state.floating);
+    }
+    assert.equal(vscode.window.tabGroups.all.length, 1);
   });
 
   it('opens a video in a window of its own when set to, and the next one beside it', async () => {
