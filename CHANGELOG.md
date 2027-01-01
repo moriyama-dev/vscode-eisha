@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
-- Play both sides of video comparisons with sound in Source Control, including staged changes.
+- **Source Control comparisons**: open a changed video in Source Control and both versions play side by side, with sound. Staged changes and deleted videos work too. Thanks to [@falxcerebri](https://github.com/falxcerebri) for the fix ([#1](https://github.com/moriyama-dev/vscode-eisha/pull/1)).
 
 ## 0.2.0
 
